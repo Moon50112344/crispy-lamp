@@ -1,0 +1,2149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>noVNC — Moon Studio Remote Desktop</title>
+    <style>
+      :root {
+        --novnc-bg: #313131;
+        --novnc-bg-wave: #3d3d3d;
+        --novnc-bar-bg: rgba(110, 132, 163, 0.92);
+        --novnc-bar-hover: rgba(133, 157, 190, 0.96);
+        --novnc-panel-bg: rgba(45, 48, 56, 0.96);
+        --novnc-border: rgba(255, 255, 255, 0.16);
+        --novnc-text: #f8fafc;
+        --novnc-muted: #cbd5e1;
+        --novnc-accent: #4c6c99;
+        --novnc-ok: #42d6a0;
+        --novnc-warn: #fbbf24;
+        --novnc-err: #f87171;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background-color: var(--novnc-bg);
+        color: var(--novnc-text);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* Fullscreen canvas stage */
+      #noVNC_container {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background-color: var(--novnc-bg);
+        overflow: hidden;
+      }
+
+      /* Classic noVNC wave + connect screen (matches official vnc.html aesthetic) */
+      #noVNC_connect_dlg {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background-color: var(--novnc-bg);
+        z-index: 15;
+        overflow: hidden;
+      }
+
+      #noVNC_connect_dlg::after {
+        content: '';
+        position: absolute;
+        right: -12vw;
+        bottom: -24vh;
+        width: 72vw;
+        height: 62vh;
+        border-radius: 100% 0 0 0;
+        background: rgba(255, 255, 255, 0.045);
+        pointer-events: none;
+      }
+
+      .novnc-logo-wordmark {
+        position: relative;
+        z-index: 2;
+        font-size: clamp(46px, 7vw, 68px);
+        font-weight: 900;
+        letter-spacing: -0.04em;
+        line-height: 1;
+        margin-bottom: 22px;
+        user-select: none;
+        text-shadow: 2px 3px 0 rgba(0, 0, 0, 0.85);
+      }
+
+      .novnc-logo-no {
+        color: #16a34a;
+      }
+
+      .novnc-logo-vnc {
+        color: #facc15;
+      }
+
+      .novnc-connect-btn {
+        position: relative;
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-width: 240px;
+        padding: 12px 28px;
+        border-radius: 8px;
+        border: 1px solid #485e7c;
+        background: linear-gradient(180deg, #6e88aa 0%, #566e8d 100%);
+        color: #ffffff;
+        font-size: 16px;
+        font-weight: 600;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        transition: filter 0.15s ease, transform 0.1s ease;
+      }
+
+      .novnc-connect-btn:hover {
+        filter: brightness(1.08);
+      }
+
+      .novnc-connect-btn:active {
+        transform: translateY(1px);
+      }
+
+      .novnc-connect-sub {
+        position: relative;
+        z-index: 2;
+        margin-top: 14px;
+        font-size: 12px;
+        color: var(--novnc-muted);
+        text-align: center;
+      }
+
+      /* Top status toast */
+      #noVNC_status {
+        position: fixed;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 40;
+        padding: 6px 14px;
+        border-radius: 8px;
+        background: rgba(20, 22, 28, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 12px;
+        font-weight: 600;
+        color: #f8fafc;
+        pointer-events: none;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+        white-space: nowrap;
+        max-width: 92vw;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      #noVNC_status.ok {
+        border-color: rgba(66, 214, 160, 0.45);
+        color: var(--novnc-ok);
+      }
+
+      #noVNC_status.warn {
+        border-color: rgba(251, 191, 36, 0.45);
+        color: var(--novnc-warn);
+      }
+
+      #noVNC_status.err {
+        border-color: rgba(248, 113, 113, 0.5);
+        color: var(--novnc-err);
+      }
+
+      /* Quota warning banner if 1-VM limit is hit */
+      #quota-banner {
+        position: fixed;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 45;
+        display: none;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 14px;
+        background: rgba(38, 28, 12, 0.94);
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        border-radius: 8px;
+        color: #fde68a;
+        font-size: 12px;
+        max-width: min(94vw, 760px);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      }
+
+      /* Left floating noVNC Control Bar (matches reference screenshot!) */
+      #noVNC_control_bar_anchor {
+        position: fixed;
+        left: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        z-index: 50;
+        display: flex;
+        align-items: flex-start;
+      }
+
+      #noVNC_control_bar {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 6px;
+        background: var(--novnc-bar-bg);
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        border-left: none;
+        border-radius: 0 10px 10px 0;
+        box-shadow: 2px 4px 16px rgba(0, 0, 0, 0.45);
+        backdrop-filter: blur(8px);
+      }
+
+      #noVNC_control_bar.collapsed .novnc-rail-extra {
+        display: none;
+      }
+
+      .novnc-mini-brand {
+        font-size: 10px;
+        font-weight: 900;
+        line-height: 0.95;
+        text-align: center;
+        letter-spacing: -0.04em;
+        padding: 3px 2px 4px;
+        cursor: pointer;
+        user-select: none;
+        text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.8);
+      }
+
+      .rail-btn {
+        width: 34px;
+        height: 32px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background-color 0.12s ease;
+        padding: 0;
+      }
+
+      .rail-btn:hover {
+        background: rgba(255, 255, 255, 0.28);
+      }
+
+      .rail-btn.active {
+        background: #2563eb;
+        border-color: #93c5fd;
+      }
+
+      .rail-btn.warn-active {
+        background: #d97706;
+        border-color: #fde68a;
+      }
+
+      .rail-label-mini {
+        font-size: 9px;
+        line-height: 1;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+
+      .rail-btn svg {
+        width: 17px;
+        height: 17px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* Flyout drawer panels next to left control rail */
+      .novnc-flyout {
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+        margin-left: 8px;
+        padding: 14px;
+        width: 296px;
+        max-width: calc(100vw - 64px);
+        max-height: 82vh;
+        overflow-y: auto;
+        background: var(--novnc-panel-bg);
+        border: 1px solid var(--novnc-border);
+        border-radius: 10px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+        color: var(--novnc-text);
+        font-size: 12px;
+      }
+
+      .novnc-flyout.open {
+        display: flex;
+      }
+
+      .flyout-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        font-weight: 700;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--novnc-border);
+      }
+
+      .keys-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+
+      .keys-grid-4 {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+      }
+
+      .keys-grid-wide {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 6px;
+      }
+
+      .panel-textarea {
+        width: 100%;
+        min-height: 84px;
+        resize: vertical;
+        padding: 8px 10px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(15, 18, 25, 0.92);
+        color: #f8fafc;
+        font-family: inherit;
+        font-size: 12px;
+        line-height: 1.45;
+        outline: none;
+      }
+
+      .panel-textarea:focus {
+        border-color: #60a5fa;
+      }
+
+      .checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 11px;
+        color: var(--novnc-muted);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .checkbox-row input {
+        margin: 0;
+        accent-color: #3b82f6;
+      }
+
+      .panel-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 7px 10px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.08);
+        color: #f8fafc;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .panel-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.16);
+      }
+
+      .panel-btn.active {
+        background: #2563eb;
+        border-color: #60a5fa;
+      }
+
+      .panel-btn-primary {
+        background: #3b82f6;
+        border-color: #3b82f6;
+      }
+
+      .panel-btn-primary:hover:not(:disabled) {
+        background: #2563eb;
+      }
+
+      .panel-btn-danger {
+        background: rgba(239, 68, 68, 0.16);
+        border-color: rgba(239, 68, 68, 0.45);
+        color: #fca5a5;
+      }
+
+      .panel-btn-danger:hover:not(:disabled) {
+        background: rgba(239, 68, 68, 0.28);
+      }
+
+      .panel-input,
+      .panel-select {
+        width: 100%;
+        padding: 7px 10px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(15, 18, 25, 0.9);
+        color: #f8fafc;
+        font-size: 12px;
+        outline: none;
+      }
+
+      .panel-input:focus,
+      .panel-select:focus {
+        border-color: #60a5fa;
+      }
+
+      .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .field-label {
+        font-size: 11px;
+        color: var(--novnc-muted);
+        font-weight: 600;
+      }
+
+      .meta-box {
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.28);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        line-height: 1.5;
+        color: #cbd5e1;
+      }
+
+      /* Remote display surfaces */
+      #vnc-screen {
+        width: 100%;
+        height: 100%;
+        display: none;
+        background: var(--novnc-bg);
+        overflow: hidden;
+      }
+
+      #vnc-screen canvas {
+        outline: none;
+      }
+
+      #vnc-canvas {
+        display: none;
+        max-width: 100%;
+        max-height: 100%;
+        margin: auto;
+        background: #000000;
+        cursor: crosshair;
+        outline: none;
+      }
+
+      /* Password prompt modal */
+      #vnc-auth-panel {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 60;
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+        width: 320px;
+        max-width: 90vw;
+        padding: 18px;
+        background: var(--novnc-panel-bg);
+        border: 1px solid var(--novnc-border);
+        border-radius: 10px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      }
+
+      /* Integrated Cloud Web Shell overlay */
+      #native-shell-panel {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        display: none;
+        flex-direction: column;
+        gap: 12px;
+        padding: 54px 20px 20px 64px;
+        background: #090e1a;
+      }
+
+      .shell-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #1e293b;
+      }
+
+      .shell-output {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px;
+        background: #04070e;
+        border: 1px solid #1e293b;
+        border-radius: 8px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .shell-input-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .shell-input-row input {
+        flex: 1;
+        min-width: 180px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      /* Offscreen mobile/desktop IME proxy for "Local Keyboard" mode */
+      #local-ime-proxy {
+        position: fixed;
+        left: 0;
+        bottom: 0;
+        width: 2px;
+        height: 2px;
+        opacity: 0.01;
+        font-size: 16px;
+        border: 0;
+        padding: 0;
+        margin: 0;
+        background: transparent;
+        color: transparent;
+        resize: none;
+        outline: none;
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      /* Full PC/Laptop On-Screen Web Virtual Keyboard (F1..F12, Delete, Enter, Arrows) */
+      #web-virtual-keyboard {
+        position: fixed;
+        left: 50%;
+        bottom: 10px;
+        transform: translateX(-50%);
+        z-index: 55;
+        width: min(96vw, 880px);
+        max-width: calc(100vw - 16px);
+        display: none;
+        flex-direction: column;
+        gap: 6px;
+        padding: 10px;
+        background: rgba(24, 28, 37, 0.96);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 12px;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+        backdrop-filter: blur(10px);
+        user-select: none;
+      }
+
+      #web-virtual-keyboard.open {
+        display: flex;
+      }
+
+      .vkbd-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-bottom: 4px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      }
+
+      .vkbd-title {
+        font-size: 12px;
+        font-weight: 700;
+        color: #f8fafc;
+      }
+
+      .vkbd-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .vkbd-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        overflow-x: auto;
+      }
+
+      .vkbd-row {
+        display: flex;
+        gap: 4px;
+        min-width: 560px;
+      }
+
+      .vkbd-key {
+        flex: 1 1 0;
+        height: 31px;
+        padding: 0 4px;
+        border-radius: 5px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.1);
+        color: #f8fafc;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        transition: background-color 0.1s ease, transform 0.06s ease;
+      }
+
+      .vkbd-key:hover {
+        background: rgba(255, 255, 255, 0.22);
+      }
+
+      .vkbd-key:active {
+        transform: translateY(1px);
+      }
+
+      .vkbd-key.kind-fn {
+        background: rgba(71, 85, 105, 0.45);
+        font-size: 10.5px;
+      }
+
+      .vkbd-key.kind-mod {
+        background: rgba(51, 65, 85, 0.72);
+      }
+
+      .vkbd-key.kind-nav {
+        background: rgba(30, 58, 138, 0.45);
+      }
+
+      .vkbd-key.kind-primary {
+        background: #2563eb;
+        border-color: #60a5fa;
+      }
+
+      .vkbd-key.kind-danger {
+        background: rgba(220, 38, 38, 0.28);
+        border-color: rgba(248, 113, 113, 0.45);
+        color: #fecaca;
+      }
+
+      .vkbd-key.mod-active {
+        background: #2563eb;
+        border-color: #93c5fd;
+        color: #ffffff;
+      }
+
+      @media (max-width: 640px) {
+        #noVNC_control_bar {
+          gap: 4px;
+          padding: 6px 4px;
+        }
+        .rail-btn {
+          width: 30px;
+          height: 27px;
+        }
+        #web-virtual-keyboard {
+          left: 42px;
+          right: 4px;
+          bottom: 6px;
+          transform: none;
+          width: auto;
+          max-width: none;
+          padding: 6px;
+        }
+        .vkbd-row {
+          min-width: 0;
+          gap: 2px;
+        }
+        .vkbd-key {
+          height: 27px;
+          min-width: 0;
+          padding: 0 1px;
+          font-size: 9px;
+        }
+        .vkbd-key.kind-fn {
+          font-size: 8.5px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="noVNC_container">
+      <!-- Top status bar -->
+      <div id="noVNC_status" class="warn">noVNC Ready — Detecting VM...</div>
+
+      <!-- Classic noVNC Connect Screen -->
+      <div id="noVNC_connect_dlg">
+        <div class="novnc-logo-wordmark">
+          <span class="novnc-logo-no">no</span><span class="novnc-logo-vnc">VNC</span>
+        </div>
+        <button type="button" id="noVNC_connect_button" class="novnc-connect-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          Connect
+        </button>
+        <div id="noVNC_connect_subtitle" class="novnc-connect-sub">
+          Client IP: Detecting... · Quota: 0/1 VM per IP
+        </div>
+      </div>
+
+      <!-- Left Floating noVNC Control Bar (matching reference screenshot) -->
+      <div id="noVNC_control_bar_anchor">
+        <aside id="noVNC_control_bar" aria-label="noVNC Control Bar">
+          <div
+            id="btn-toggle-bar"
+            class="novnc-mini-brand"
+            title="Expand / Collapse noVNC Control Bar"
+          >
+            <span class="novnc-logo-no">no</span><br /><span class="novnc-logo-vnc">VNC</span>
+          </div>
+
+          <button
+            type="button"
+            id="btn-panel-keys"
+            class="rail-btn"
+            title="System Hotkeys (F2, F3, F4, Ctrl+Shift+Esc, Ctrl+Alt+Del)"
+          >
+            <svg viewBox="0 0 24 24">
+              <rect x="2" y="5" width="20" height="14" rx="2" />
+              <path d="M6 9h2M10 9h2M14 9h2M18 9h0M6 13h2M10 13h6M18 13h0M8 16h8" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-rail-rclick"
+            class="rail-btn"
+            title="Right-Click Mode (Chuột phải — click/tap screen to right-click)"
+            aria-label="Right Click"
+          >
+            <svg viewBox="0 0 24 24">
+              <rect x="6" y="2" width="12" height="20" rx="6" />
+              <path d="M12 2v8M6 10h12" />
+              <path d="M12 4.5h3.2A2.8 2.8 0 0 1 18 7.3V10h-6V4.5z" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-rail-enter"
+            class="rail-btn"
+            title="Send Enter Key (↵)"
+            aria-label="Send Enter Key"
+          >
+            ↵
+          </button>
+
+          <button
+            type="button"
+            id="btn-rail-backspace"
+            class="rail-btn"
+            title="Xóa / Backspace (⌫)"
+            aria-label="Backspace Delete Key"
+          >
+            ⌫
+          </button>
+
+          <button
+            type="button"
+            id="btn-rail-local-kbd"
+            class="rail-btn"
+            title="1. Phím cục bộ (Local Keyboard — chạm bất kỳ đâu để hiện bàn phím thiết bị)"
+            aria-label="Local Device Keyboard"
+          >
+            <span class="rail-label-mini">IME</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-rail-web-kbd"
+            class="rail-btn"
+            title="2. Phím trên web (Bàn phím ảo PC F1–F12)"
+            aria-label="Web Virtual Keyboard"
+          >
+            <span class="rail-label-mini">PC</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-panel-clipboard"
+            class="rail-btn novnc-rail-extra"
+            title="Paste, Type Text &amp; Local Keyboard"
+            aria-label="Type Text and Clipboard"
+          >
+            <svg viewBox="0 0 24 24">
+              <rect x="9" y="2" width="6" height="4" rx="1" />
+              <path d="M9 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-fullscreen"
+            class="rail-btn"
+            title="Toggle Fullscreen"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-panel-settings"
+            class="rail-btn"
+            title="noVNC Settings, VM Switcher & IP Quota"
+          >
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-toggle-shell"
+            class="rail-btn novnc-rail-extra"
+            title="Toggle Cloud Host Shell"
+          >
+            <svg viewBox="0 0 24 24">
+              <polyline points="4 17 10 11 4 5" />
+              <line x1="12" y1="19" x2="20" y2="19" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-disconnect"
+            class="rail-btn novnc-rail-extra"
+            title="Disconnect Session"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+              <line x1="12" y1="2" x2="12" y2="12" />
+            </svg>
+          </button>
+        </aside>
+
+        <!-- Extra Keys & System Shortcuts Panel (Enter, Arrows, F2, F3, F4, Ctrl+Shift+Esc, etc.) -->
+        <div id="flyout-keys" class="novnc-flyout" role="dialog" aria-label="System Keys">
+          <div class="flyout-title">
+            <span>Keyboard &amp; Mouse Controls</span>
+            <button type="button" class="panel-btn" data-close-flyout style="padding: 3px 8px">×</button>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">2 Keyboard Types (Chọn loại phím)</span>
+            <div class="keys-grid-wide">
+              <button type="button" id="btn-mode-local-kbd" class="panel-btn">
+                1. Phím cục bộ
+              </button>
+              <button type="button" id="btn-mode-web-kbd" class="panel-btn">
+                2. Phím web (PC F1–F12)
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Mouse, Enter &amp; Delete</span>
+            <div class="keys-grid">
+              <button type="button" id="btn-flyout-rclick" class="panel-btn" title="Tap screen to Right-Click">
+                Chuột phải
+              </button>
+              <button type="button" id="btn-enter" class="panel-btn panel-btn-primary" title="Enter / Return (↵)">
+                Enter ↵
+              </button>
+              <button type="button" id="btn-backspace" class="panel-btn panel-btn-danger" title="Backspace / Xóa">
+                Xóa (⌫)
+              </button>
+              <button type="button" id="btn-del" class="panel-btn panel-btn-danger" title="Delete Key">
+                Del (Xóa)
+              </button>
+              <button type="button" id="btn-space" class="panel-btn" title="Spacebar">Space</button>
+              <button type="button" id="btn-esc" class="panel-btn">Esc</button>
+            </div>
+            <div class="keys-grid-4">
+              <button type="button" id="btn-arrow-left" class="panel-btn" aria-label="Arrow Left">←</button>
+              <button type="button" id="btn-arrow-up" class="panel-btn" aria-label="Arrow Up">↑</button>
+              <button type="button" id="btn-arrow-down" class="panel-btn" aria-label="Arrow Down">↓</button>
+              <button type="button" id="btn-arrow-right" class="panel-btn" aria-label="Arrow Right">→</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Function Keys (XFCE4 Launchers)</span>
+            <div class="keys-grid-4">
+              <button type="button" id="btn-f1" class="panel-btn" title="F1 — Help">F1</button>
+              <button type="button" id="btn-f2" class="panel-btn" title="F2 — Quick Run Launcher">F2</button>
+              <button type="button" id="btn-f3" class="panel-btn" title="F3 — All Applications Finder">F3</button>
+              <button type="button" id="btn-f4" class="panel-btn" title="F4 — System Terminal">F4</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">System Shortcuts</span>
+            <div class="keys-grid-wide">
+              <button type="button" id="btn-cse" class="panel-btn panel-btn-primary" title="Open Task Manager">
+                Ctrl+Shift+Esc
+              </button>
+              <button type="button" id="btn-cad" class="panel-btn">Ctrl+Alt+Del</button>
+              <button type="button" id="btn-alt-f4" class="panel-btn">Alt+F4</button>
+              <button type="button" id="btn-win" class="panel-btn">Win / Menu</button>
+              <button type="button" id="btn-tab" class="panel-btn">Tab</button>
+              <button type="button" id="btn-ctrl-v" class="panel-btn">Ctrl+V (Paste)</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Sticky Modifiers</span>
+            <div class="keys-grid">
+              <button type="button" id="btn-sticky-ctrl" class="panel-btn">Ctrl</button>
+              <button type="button" id="btn-sticky-alt" class="panel-btn">Alt</button>
+              <button type="button" id="btn-sticky-shift" class="panel-btn">Shift</button>
+            </div>
+          </div>
+
+          <button type="button" id="btn-open-send-text" class="panel-btn">
+            Type Text &amp; Paste ↗
+          </button>
+        </div>
+
+        <!-- Clipboard / Send Text Flyout -->
+        <div id="flyout-clipboard" class="novnc-flyout" role="dialog" aria-label="Clipboard">
+          <div class="flyout-title">
+            <span>Type Text &amp; Paste</span>
+            <button type="button" class="panel-btn" data-close-flyout style="padding: 3px 8px">×</button>
+          </div>
+          <div class="field-group">
+            <label for="input-send-text" class="field-label">Type or paste multi-line text to VM</label>
+            <textarea
+              id="input-send-text"
+              class="panel-textarea"
+              rows="4"
+              placeholder="Type text... Press Enter to send + newline on VM (Shift+Enter for newline here)."
+            ></textarea>
+            <div id="clipboard-preview-note" style="font-size: 11px; color: #94a3b8; display: none"></div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-enter-sends" checked />
+              <span>Enter sends text + ↵ newline to VM (Shift+Enter = newline in box)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-tap-local-kbd" checked />
+              <span>Bấm Paste tự bật phím cục bộ (chạm bất kỳ đâu hiện bàn phím)</span>
+            </label>
+            <div class="keys-grid-wide">
+              <button type="button" id="btn-send-enter" class="panel-btn panel-btn-primary">
+                Send + Enter ↵
+              </button>
+              <button type="button" id="btn-send-text" class="panel-btn">
+                Send Text
+              </button>
+              <button type="button" id="btn-clip-enter" class="panel-btn">
+                Enter ↵ Only
+              </button>
+              <button type="button" id="btn-clip-backspace" class="panel-btn panel-btn-danger">
+                Xóa ⌫
+              </button>
+              <button type="button" id="btn-paste-clipboard" class="panel-btn panel-btn-primary">
+                Paste (Ctrl+V)
+              </button>
+              <button type="button" id="btn-clip-local-kbd" class="panel-btn">
+                Phím cục bộ
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings, VM Selector & IP Quota Flyout -->
+        <div id="flyout-settings" class="novnc-flyout" role="dialog" aria-label="noVNC Settings">
+          <div class="flyout-title">
+            <span>noVNC Settings &amp; Machine</span>
+            <button type="button" class="panel-btn" data-close-flyout style="padding: 3px 8px">×</button>
+          </div>
+
+          <div class="meta-box" id="settings-meta-box">
+            <div id="meta-ip">Client IP: Detecting...</div>
+            <div id="meta-quota">Quota: 0/1 VM per IP</div>
+            <div id="vm-title-label">VM: Loading...</div>
+            <div id="transport-label">Transport: Auto-negotiating</div>
+            <div id="res-label">Resolution: -- × --</div>
+          </div>
+
+          <div class="field-group">
+            <label for="vm-select" class="field-label">Virtual Machine</label>
+            <select id="vm-select" class="panel-select" aria-label="Select Virtual Machine"></select>
+          </div>
+
+          <div class="keys-grid-wide">
+            <button type="button" id="btn-reconnect" class="panel-btn panel-btn-primary">Reconnect</button>
+            <button type="button" id="btn-scale" class="panel-btn">Scale: Fit</button>
+            <button type="button" id="btn-view-only" class="panel-btn">Input: Live</button>
+            <button type="button" id="btn-shell-menu" class="panel-btn">Shell</button>
+          </div>
+
+          <div class="keys-grid-wide">
+            <a href="/" class="panel-btn">Dashboard</a>
+            <button type="button" id="btn-delete-vm" class="panel-btn panel-btn-danger" style="display: none">
+              Delete VM
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Password Auth Modal -->
+      <form id="vnc-auth-panel">
+        <div style="font-size: 14px; font-weight: 700">VNC Authentication Required</div>
+        <input
+          type="password"
+          id="vnc-password-input"
+          class="panel-input"
+          placeholder="Enter VNC password..."
+          aria-label="VNC Password"
+        />
+        <button type="submit" class="panel-btn panel-btn-primary">Send Credentials</button>
+      </form>
+
+      <!-- Real noVNC RFB Desktop Surface -->
+      <div id="vnc-screen" aria-label="noVNC Graphical Desktop Display"></div>
+      <canvas id="vnc-canvas" tabindex="0" aria-label="QMP Fallback Display Canvas"></canvas>
+
+      <!-- Cloud Host Web Shell Panel -->
+      <div id="native-shell-panel">
+        <div class="shell-header">
+          <div>
+            <div style="font-size: 15px; font-weight: 700">Cloud Host — Interactive Terminal Console</div>
+            <div style="font-size: 12px; color: #94a3b8">
+              Connected over HTTPS port 3000 (Chromium &amp; XFCE4 utilities installed)
+            </div>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <button type="button" class="panel-btn quick-cmd" data-cmd="hostname && uname -a">OS &amp; Host</button>
+            <button type="button" class="panel-btn quick-cmd" data-cmd="curl -s https://api.ipify.org; echo">Egress IP</button>
+            <button type="button" class="panel-btn quick-cmd" data-cmd="which chromium xfce4-taskmanager mousepad engrampa galculator">
+              Installed Apps
+            </button>
+            <button type="button" id="btn-back-to-vnc" class="panel-btn panel-btn-primary" style="display: none">
+              Back to Desktop
+            </button>
+          </div>
+        </div>
+
+        <div id="shell-output" class="shell-output">Ready. Run a command or click a quick action above.</div>
+
+        <form id="shell-form" class="shell-input-row">
+          <span style="font-family: ui-monospace, monospace; font-size: 12px; color: #42d6a0">root@cloud-vps:~#</span>
+          <input
+            type="text"
+            id="shell-input"
+            class="panel-input"
+            placeholder="Enter bash command (e.g., chromium --version, ps aux)..."
+            aria-label="Remote shell command"
+          />
+          <button type="submit" class="panel-btn panel-btn-primary">Execute</button>
+        </form>
+      </div>
+
+      <!-- Hidden mobile/desktop IME input proxy for Local Keyboard mode -->
+      <textarea
+        id="local-ime-proxy"
+        aria-label="Local Keyboard Input Proxy"
+        inputmode="text"
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+      ></textarea>
+
+      <!-- Full PC/Laptop On-Screen Web Virtual Keyboard (Type 2) -->
+      <div id="web-virtual-keyboard" role="dialog" aria-label="Web Virtual Keyboard">
+        <div class="vkbd-header">
+          <span class="vkbd-title">Phím trên Web — Bàn phím ảo PC / Laptop (F1–F12)</span>
+          <div class="vkbd-actions">
+            <button type="button" id="btn-vkbd-switch-local" class="panel-btn" style="padding: 4px 8px; font-size: 11px">
+              Đổi sang Phím cục bộ
+            </button>
+            <button type="button" id="btn-vkbd-rclick" class="panel-btn" style="padding: 4px 8px; font-size: 11px">
+              Chuột phải
+            </button>
+            <button type="button" id="btn-vkbd-close" class="panel-btn" style="padding: 4px 8px; font-size: 11px">
+              Đóng ×
+            </button>
+          </div>
+        </div>
+        <div id="vkbd-rows" class="vkbd-rows"></div>
+      </div>
+
+      <!-- Quota Limit Banner -->
+      <div id="quota-banner" role="status">
+        <span id="quota-banner-text"></span>
+        <button type="button" id="btn-delete-quota-vm" class="panel-btn panel-btn-danger">Delete Owned VM</button>
+      </div>
+    </div>
+
+    <script type="module">
+      import RFB from '/vendor/novnc/core/rfb.js';
+      import KeyTable from '/vendor/novnc/core/input/keysym.js';
+      import {
+        PC_KEYBOARD_ROWS,
+        buildKeySequenceForText,
+        shouldSubmitOnEnter,
+        resolveVirtualKeyDispatch,
+        computeClientToElement,
+      } from '/vendor/novnc/novncInput.js';
+
+      const params = new URLSearchParams(window.location.search);
+      let currentVmId = params.get('vmId') || '';
+      const autoConnect = params.get('autoconnect') !== '0';
+
+      let activeInfo = null;
+      let rfb = null;
+      let qmpTimer = null;
+      let scaleFit = true;
+      let viewOnly = false;
+      let shellMode = false;
+      let quotaExistingVmId = null;
+      let rightClickArmed = false;
+      let localKeyboardAlwaysOn = false;
+      let webKeyboardOpen = false;
+      const stickyState = { ctrl: false, alt: false, shift: false };
+      const vkbdMods = { shift: false, caps: false, ctrl: false, alt: false };
+
+      const container = document.getElementById('noVNC_container');
+      const statusToast = document.getElementById('noVNC_status');
+      const connectDlg = document.getElementById('noVNC_connect_dlg');
+      const connectBtn = document.getElementById('noVNC_connect_button');
+      const connectSubtitle = document.getElementById('noVNC_connect_subtitle');
+      const controlBar = document.getElementById('noVNC_control_bar');
+      const btnToggleBar = document.getElementById('btn-toggle-bar');
+
+      const btnPanelKeys = document.getElementById('btn-panel-keys');
+      const btnRailRClick = document.getElementById('btn-rail-rclick');
+      const btnRailEnter = document.getElementById('btn-rail-enter');
+      const btnRailBackspace = document.getElementById('btn-rail-backspace');
+      const btnRailLocalKbd = document.getElementById('btn-rail-local-kbd');
+      const btnRailWebKbd = document.getElementById('btn-rail-web-kbd');
+      const btnPanelClipboard = document.getElementById('btn-panel-clipboard');
+      const btnPanelSettings = document.getElementById('btn-panel-settings');
+      const flyoutKeys = document.getElementById('flyout-keys');
+      const flyoutClipboard = document.getElementById('flyout-clipboard');
+      const flyoutSettings = document.getElementById('flyout-settings');
+
+      const localImeProxy = document.getElementById('local-ime-proxy');
+      const webVirtualKeyboard = document.getElementById('web-virtual-keyboard');
+      const vkbdRows = document.getElementById('vkbd-rows');
+      const btnVkbdSwitchLocal = document.getElementById('btn-vkbd-switch-local');
+      const btnVkbdRClick = document.getElementById('btn-vkbd-rclick');
+      const btnVkbdClose = document.getElementById('btn-vkbd-close');
+
+      const vmSelect = document.getElementById('vm-select');
+      const metaIp = document.getElementById('meta-ip');
+      const metaQuota = document.getElementById('meta-quota');
+      const quotaBanner = document.getElementById('quota-banner');
+      const quotaBannerText = document.getElementById('quota-banner-text');
+      const btnDeleteQuotaVm = document.getElementById('btn-delete-quota-vm');
+      const btnDeleteVm = document.getElementById('btn-delete-vm');
+      const btnReconnect = document.getElementById('btn-reconnect');
+      const btnDisconnect = document.getElementById('btn-disconnect');
+
+      const btnModeLocalKbd = document.getElementById('btn-mode-local-kbd');
+      const btnModeWebKbd = document.getElementById('btn-mode-web-kbd');
+      const btnFlyoutRClick = document.getElementById('btn-flyout-rclick');
+      const btnEnter = document.getElementById('btn-enter');
+      const btnBackspace = document.getElementById('btn-backspace');
+      const btnSpace = document.getElementById('btn-space');
+      const btnDel = document.getElementById('btn-del');
+      const btnArrowLeft = document.getElementById('btn-arrow-left');
+      const btnArrowUp = document.getElementById('btn-arrow-up');
+      const btnArrowDown = document.getElementById('btn-arrow-down');
+      const btnArrowRight = document.getElementById('btn-arrow-right');
+      const btnF1 = document.getElementById('btn-f1');
+      const btnF2 = document.getElementById('btn-f2');
+      const btnF3 = document.getElementById('btn-f3');
+      const btnF4 = document.getElementById('btn-f4');
+      const btnCse = document.getElementById('btn-cse');
+      const btnCad = document.getElementById('btn-cad');
+      const btnAltF4 = document.getElementById('btn-alt-f4');
+      const btnWin = document.getElementById('btn-win');
+      const btnCtrlV = document.getElementById('btn-ctrl-v');
+      const btnEsc = document.getElementById('btn-esc');
+      const btnTab = document.getElementById('btn-tab');
+      const btnStickyCtrl = document.getElementById('btn-sticky-ctrl');
+      const btnStickyAlt = document.getElementById('btn-sticky-alt');
+      const btnStickyShift = document.getElementById('btn-sticky-shift');
+      const btnOpenSendText = document.getElementById('btn-open-send-text');
+
+      const btnViewOnly = document.getElementById('btn-view-only');
+      const btnScale = document.getElementById('btn-scale');
+      const btnSendText = document.getElementById('btn-send-text');
+      const btnSendEnter = document.getElementById('btn-send-enter');
+      const btnClipEnter = document.getElementById('btn-clip-enter');
+      const btnClipBackspace = document.getElementById('btn-clip-backspace');
+      const btnPasteClipboard = document.getElementById('btn-paste-clipboard');
+      const btnClipLocalKbd = document.getElementById('btn-clip-local-kbd');
+      const chkEnterSends = document.getElementById('chk-enter-sends');
+      const chkTapLocalKbd = document.getElementById('chk-tap-local-kbd');
+      const clipboardPreviewNote = document.getElementById('clipboard-preview-note');
+      const inputSendText = document.getElementById('input-send-text');
+      const btnToggleShell = document.getElementById('btn-toggle-shell');
+      const btnShellMenu = document.getElementById('btn-shell-menu');
+      const btnBackToVnc = document.getElementById('btn-back-to-vnc');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+
+      const vmTitleLabel = document.getElementById('vm-title-label');
+      const transportLabel = document.getElementById('transport-label');
+      const resLabel = document.getElementById('res-label');
+      const vncAuthPanel = document.getElementById('vnc-auth-panel');
+      const vncPasswordInput = document.getElementById('vnc-password-input');
+      const vncScreen = document.getElementById('vnc-screen');
+      const canvas = document.getElementById('vnc-canvas');
+      const ctx = canvas.getContext('2d');
+      const nativeShellPanel = document.getElementById('native-shell-panel');
+      const shellOutput = document.getElementById('shell-output');
+      const shellForm = document.getElementById('shell-form');
+      const shellInput = document.getElementById('shell-input');
+
+      let hideToastTimer = null;
+      function setStatus(text, level = 'warn', autoFade = false) {
+        if (hideToastTimer) clearTimeout(hideToastTimer);
+        statusToast.style.opacity = '1';
+        statusToast.textContent = text;
+        statusToast.className = level === 'ok' ? 'ok' : level === 'err' ? 'err' : 'warn';
+        if (autoFade) {
+          hideToastTimer = setTimeout(() => {
+            statusToast.style.opacity = '0.78';
+          }, 3500);
+        }
+      }
+
+      function focusLocalKeyboardNow() {
+        if (!localKeyboardAlwaysOn || shellMode) return;
+        try {
+          localImeProxy.focus({ preventScroll: true });
+        } catch {
+          localImeProxy.focus();
+        }
+      }
+
+      function refocusActiveSurface() {
+        if (shellMode) return;
+        if (localKeyboardAlwaysOn) {
+          focusLocalKeyboardNow();
+        } else {
+          rfb?.focus();
+        }
+      }
+
+      function setRightClickArmed(armed) {
+        rightClickArmed = Boolean(armed);
+        btnRailRClick.classList.toggle('warn-active', rightClickArmed);
+        btnFlyoutRClick.classList.toggle('active', rightClickArmed);
+        btnVkbdRClick.classList.toggle('active', rightClickArmed);
+        if (rightClickArmed) {
+          setStatus('Chuột phải đang bật — chạm/click lên màn hình VM để chuột phải', 'warn');
+        }
+      }
+
+      function setLocalKeyboardMode(enabled) {
+        localKeyboardAlwaysOn = Boolean(enabled);
+        btnRailLocalKbd.classList.toggle('active', localKeyboardAlwaysOn);
+        btnModeLocalKbd.classList.toggle('active', localKeyboardAlwaysOn);
+        btnClipLocalKbd.classList.toggle('active', localKeyboardAlwaysOn);
+        if (localKeyboardAlwaysOn) {
+          setWebKeyboardOpen(false, false);
+          closeAllFlyouts(false);
+          focusLocalKeyboardNow();
+          setStatus('Phím cục bộ (IME) BẬT — chạm bất kỳ đâu để hiện bàn phím thiết bị', 'ok', true);
+        } else {
+          localImeProxy.blur();
+          rfb?.focus();
+          setStatus('Đã tắt phím cục bộ tự động', 'warn', true);
+        }
+      }
+
+      function setWebKeyboardOpen(open, announce = true) {
+        webKeyboardOpen = Boolean(open);
+        webVirtualKeyboard.classList.toggle('open', webKeyboardOpen);
+        btnRailWebKbd.classList.toggle('active', webKeyboardOpen);
+        btnModeWebKbd.classList.toggle('active', webKeyboardOpen);
+        if (webKeyboardOpen) {
+          if (localKeyboardAlwaysOn) {
+            localKeyboardAlwaysOn = false;
+            btnRailLocalKbd.classList.remove('active');
+            btnModeLocalKbd.classList.remove('active');
+            btnClipLocalKbd.classList.remove('active');
+            localImeProxy.blur();
+          }
+          closeAllFlyouts(false);
+          if (announce) {
+            setStatus('Bàn phím ảo PC (Web) đang mở — đầy đủ F1–F12, Xóa, Enter', 'ok', true);
+          }
+        }
+      }
+
+      function closeAllFlyouts(refocusCanvas = true) {
+        [flyoutKeys, flyoutClipboard, flyoutSettings].forEach((f) => f.classList.remove('open'));
+        [btnPanelKeys, btnPanelClipboard, btnPanelSettings].forEach((b) => b.classList.remove('active'));
+        if (refocusCanvas) {
+          refocusActiveSurface();
+        }
+      }
+
+      function toggleFlyout(panel, btn) {
+        const wasOpen = panel.classList.contains('open');
+        closeAllFlyouts(false);
+        if (!wasOpen) {
+          controlBar.classList.remove('collapsed');
+          panel.classList.add('open');
+          btn.classList.add('active');
+          if (panel === flyoutClipboard) {
+            setTimeout(() => inputSendText.focus(), 20);
+          }
+        } else {
+          refocusActiveSurface();
+        }
+      }
+
+      btnToggleBar.addEventListener('click', () => {
+        controlBar.classList.toggle('collapsed');
+        if (controlBar.classList.contains('collapsed')) {
+          closeAllFlyouts(true);
+        }
+      });
+
+      btnPanelKeys.addEventListener('click', () => toggleFlyout(flyoutKeys, btnPanelKeys));
+      btnPanelClipboard.addEventListener('click', () => toggleFlyout(flyoutClipboard, btnPanelClipboard));
+      btnPanelSettings.addEventListener('click', () => toggleFlyout(flyoutSettings, btnPanelSettings));
+      btnOpenSendText.addEventListener('click', () => {
+        closeAllFlyouts(false);
+        controlBar.classList.remove('collapsed');
+        flyoutClipboard.classList.add('open');
+        btnPanelClipboard.classList.add('active');
+        setTimeout(() => inputSendText.focus(), 20);
+      });
+      document.querySelectorAll('[data-close-flyout]').forEach((el) => {
+        el.addEventListener('click', () => closeAllFlyouts(true));
+      });
+
+      function cleanupSession(showSplash = false) {
+        if (qmpTimer) {
+          clearInterval(qmpTimer);
+          qmpTimer = null;
+        }
+        if (rfb) {
+          try {
+            rfb.disconnect();
+          } catch {}
+          rfb = null;
+        }
+        vncScreen.innerHTML = '';
+        vncScreen.style.display = 'none';
+        vncAuthPanel.style.display = 'none';
+        canvas.style.display = 'none';
+        nativeShellPanel.style.display = 'none';
+        connectDlg.style.display = showSplash ? 'flex' : 'none';
+        shellMode = false;
+      }
+
+      function syncVncCanvasResolution() {
+        const innerCanvas = vncScreen.querySelector('canvas');
+        if (innerCanvas && innerCanvas.width > 0 && innerCanvas.height > 0) {
+          resLabel.textContent = `Resolution: ${innerCanvas.width} × ${innerCanvas.height}`;
+        }
+      }
+
+      async function loadIpQuota() {
+        try {
+          const res = await fetch('/api/v1/ip-quota');
+          if (!res.ok) return;
+          const q = await res.json();
+          if (!q.success) return;
+          metaIp.textContent = `Client IP: ${q.clientIp}`;
+          metaQuota.textContent = `Quota: ${q.activeCount}/${q.maxMachines} VM per IP`;
+          connectSubtitle.textContent = `Client IP: ${q.clientIp} · Quota: ${q.activeCount}/${q.maxMachines} VM per IP`;
+          if (!q.allowed && q.existingVm) {
+            quotaExistingVmId = q.existingVm.id;
+            quotaBannerText.textContent =
+              `IP ${q.clientIp} holds ${q.activeCount}/${q.maxMachines} VM (${q.existingVm.name}). Delete it to unlock creating another.`;
+            quotaBanner.style.display = 'flex';
+          } else {
+            quotaExistingVmId = null;
+            quotaBanner.style.display = 'none';
+          }
+        } catch {}
+      }
+
+      async function loadVmCatalog() {
+        const [vmsRes, connRes] = await Promise.all([
+          fetch('/api/v1/vms'),
+          fetch('/api/v1/connection').catch(() => null),
+        ]);
+        const vmsJson = await vmsRes.json();
+        const connJson = connRes && connRes.ok ? await connRes.json() : null;
+        const vms = Array.isArray(vmsJson.vms) ? vmsJson.vms : [];
+
+        vmSelect.innerHTML = '';
+        for (const vm of vms) {
+          const opt = document.createElement('option');
+          opt.value = vm.id;
+          opt.textContent = `${vm.name} (${vm.osName}) — ${vm.status}`;
+          vmSelect.appendChild(opt);
+        }
+
+        if (!currentVmId || !vms.some((v) => v.id === currentVmId)) {
+          currentVmId = connJson?.vmId || vms[0]?.id || '';
+        }
+        if (currentVmId) {
+          vmSelect.value = currentVmId;
+        }
+        btnDeleteVm.style.display = currentVmId && currentVmId !== 'vm-moon-win-01' ? 'inline-flex' : 'none';
+      }
+
+      function startRealNoVnc(info) {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${proto}//${window.location.host}${info.wsPath}`;
+        const sourceTag = info.vncSource === 'tigervnc-xfce4' ? 'XFCE4 + Chromium' : 'QEMU VNC';
+        transportLabel.textContent = `Transport: noVNC WebSocket RFB (${sourceTag})`;
+        setStatus(`Connecting to ${info.name}...`, 'warn');
+
+        connectDlg.style.display = 'none';
+        vncScreen.style.display = 'block';
+        btnBackToVnc.style.display = 'inline-flex';
+
+        rfb = new RFB(vncScreen, wsUrl, {
+          shared: true,
+          wsProtocols: ['binary'],
+        });
+        rfb.scaleViewport = scaleFit;
+        rfb.resizeSession = false;
+        rfb.clipViewport = false;
+        rfb.viewOnly = viewOnly;
+        rfb.qualityLevel = 6;
+        rfb.compressionLevel = 2;
+        rfb.background = '#313131';
+
+        rfb.addEventListener('connect', () => {
+          vncAuthPanel.style.display = 'none';
+          connectDlg.style.display = 'none';
+          vncScreen.style.display = 'block';
+          setStatus(`Connected (unencrypted) — ${sourceTag}`, 'ok', true);
+          syncVncCanvasResolution();
+          setTimeout(syncVncCanvasResolution, 400);
+          rfb?.focus();
+        });
+
+        rfb.addEventListener('desktopname', (e) => {
+          if (e?.detail?.name) {
+            vmTitleLabel.textContent = `VM: ${e.detail.name} (${info.status})`;
+          }
+          syncVncCanvasResolution();
+        });
+
+        rfb.addEventListener('credentialsrequired', () => {
+          vncAuthPanel.style.display = 'flex';
+          setStatus('VNC Password Required', 'warn');
+          vncPasswordInput.focus();
+        });
+
+        rfb.addEventListener('clipboard', (e) => {
+          if (e?.detail?.text) {
+            clipboardPreviewNote.style.display = 'block';
+            clipboardPreviewNote.textContent = `VM Clipboard: ${String(e.detail.text).slice(0, 42)}`;
+          }
+        });
+
+        rfb.addEventListener('disconnect', (e) => {
+          const clean = Boolean(e?.detail?.clean);
+          if (!clean && info.qmpAvailable && !shellMode) {
+            cleanupSession(false);
+            startQmpFramebuffer(info);
+            return;
+          }
+          if (!shellMode) {
+            vncScreen.style.display = 'none';
+            connectDlg.style.display = 'flex';
+          }
+          setStatus(clean ? 'Disconnected' : 'Connection lost — click Connect', 'warn');
+        });
+      }
+
+      async function fetchQmpFrame(vmId) {
+        try {
+          const res = await fetch(`/api/v1/vms/${encodeURIComponent(vmId)}/screenshot?t=${Date.now()}`, {
+            cache: 'no-store',
+          });
+          if (!res.ok) return;
+          const blob = await res.blob();
+          const bmp = await createImageBitmap(blob);
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+          ctx.drawImage(bmp, 0, 0);
+          bmp.close();
+          resLabel.textContent = `Resolution: ${canvas.width} × ${canvas.height}`;
+          connectDlg.style.display = 'none';
+          canvas.style.display = 'block';
+          setStatus('QMP Framebuffer Live', 'ok', true);
+        } catch {}
+      }
+
+      function startQmpFramebuffer(info) {
+        transportLabel.textContent = 'Transport: HTTPS QMP Framebuffer';
+        setStatus('Streaming QMP Framebuffer...', 'warn');
+        btnBackToVnc.style.display = 'inline-flex';
+        void fetchQmpFrame(info.vmId);
+        qmpTimer = setInterval(() => void fetchQmpFrame(info.vmId), 650);
+      }
+
+      function showShellPanel(autoProbe = false) {
+        shellMode = true;
+        closeAllFlyouts();
+        connectDlg.style.display = 'none';
+        vncScreen.style.display = 'none';
+        canvas.style.display = 'none';
+        nativeShellPanel.style.display = 'flex';
+        if (!rfb && !activeInfo?.qmpAvailable) {
+          transportLabel.textContent = 'Transport: HTTPS Browser Shell';
+          resLabel.textContent = 'Resolution: Cloud Host';
+          setStatus('HTTPS Console Active', 'ok');
+          btnBackToVnc.style.display = 'none';
+        }
+        if (autoProbe) {
+          void runShellCommand('uname -a && which chromium xfce4-taskmanager mousepad engrampa galculator');
+        }
+      }
+
+      function hideShellPanel() {
+        shellMode = false;
+        nativeShellPanel.style.display = 'none';
+        if (rfb) {
+          vncScreen.style.display = 'block';
+          rfb.focus();
+        } else if (activeInfo?.qmpAvailable) {
+          canvas.style.display = 'block';
+        } else {
+          connectDlg.style.display = 'flex';
+        }
+      }
+
+      async function connectToVm(vmId) {
+        cleanupSession(false);
+        if (!vmId) {
+          connectDlg.style.display = 'flex';
+          setStatus('No Active VM — create one on Dashboard', 'warn');
+          return;
+        }
+
+        currentVmId = vmId;
+        const url = new URL(window.location.href);
+        url.searchParams.set('vmId', vmId);
+        window.history.replaceState({}, '', url.toString());
+        btnDeleteVm.style.display = vmId !== 'vm-moon-win-01' ? 'inline-flex' : 'none';
+
+        try {
+          const res = await fetch(`/api/v1/vms/${encodeURIComponent(vmId)}/novnc-info`);
+          const info = await res.json();
+          if (!res.ok || !info.success) {
+            throw new Error(info.error || 'VM not found');
+          }
+          activeInfo = info;
+          vmTitleLabel.textContent = `VM: ${info.name} (${info.osName}) · ${info.status}`;
+
+          if (info.vncAvailable) {
+            startRealNoVnc(info);
+          } else if (info.qmpAvailable) {
+            startQmpFramebuffer(info);
+          } else {
+            showShellPanel(true);
+          }
+        } catch (err) {
+          connectDlg.style.display = 'flex';
+          setStatus(err instanceof Error ? err.message : String(err), 'err');
+        }
+      }
+
+      async function runShellCommand(cmd) {
+        const trimmed = (cmd || '').trim();
+        if (!trimmed) return;
+        shellOutput.textContent += `\n$ ${trimmed}\n`;
+        shellOutput.scrollTop = shellOutput.scrollHeight;
+        try {
+          const res = await fetch('/api/v1/terminal/exec', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: trimmed }),
+          });
+          const json = await res.json();
+          const text = (json.stdout || '') + (json.stderr || '') || `(exit ${json.exitCode})`;
+          shellOutput.textContent += `${text.trim()}\n`;
+        } catch (err) {
+          shellOutput.textContent += `Error: ${err instanceof Error ? err.message : String(err)}\n`;
+        }
+        shellOutput.scrollTop = shellOutput.scrollHeight;
+      }
+
+      function sendKeyCombo(seq, qmpKeys, options = {}) {
+        const keepFocusEl = options.keepFocusEl || null;
+        if (rfb) {
+          if (!keepFocusEl && !localKeyboardAlwaysOn && !webKeyboardOpen) {
+            rfb.focus();
+          }
+          if (seq.length === 1) {
+            rfb.sendKey(seq[0][0], seq[0][1]);
+            if (keepFocusEl) keepFocusEl.focus();
+            else if (localKeyboardAlwaysOn) focusLocalKeyboardNow();
+            return;
+          }
+          const mods = seq.slice(0, -1);
+          const trigger = seq[seq.length - 1];
+          for (const [ks, code] of mods) {
+            rfb.sendKey(ks, code, true);
+          }
+          setTimeout(() => {
+            if (!rfb) return;
+            rfb.sendKey(trigger[0], trigger[1], true);
+            rfb.sendKey(trigger[0], trigger[1], false);
+            setTimeout(() => {
+              if (!rfb) return;
+              for (let i = mods.length - 1; i >= 0; i--) {
+                rfb.sendKey(mods[i][0], mods[i][1], false);
+              }
+              if (keepFocusEl) keepFocusEl.focus();
+              else if (localKeyboardAlwaysOn) focusLocalKeyboardNow();
+              else if (!webKeyboardOpen) rfb.focus();
+            }, 25);
+          }, 25);
+        } else if (activeInfo?.qmpAvailable && qmpKeys) {
+          fetch(`/api/v1/vms/${encodeURIComponent(currentVmId)}/input`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'key_combo', keys: qmpKeys }),
+          }).catch(() => {});
+        }
+      }
+
+      function toggleSticky(name, btn, keysym, code) {
+        stickyState[name] = !stickyState[name];
+        btn.classList.toggle('active', stickyState[name]);
+        if (rfb) {
+          rfb.sendKey(keysym, code, stickyState[name]);
+          refocusActiveSurface();
+        }
+      }
+
+      function sendEnterKey(keepFocusElement = null) {
+        if (rfb) {
+          rfb.sendKey(KeyTable.XK_Return, 'Enter');
+          if (!keepFocusElement) refocusActiveSurface();
+        } else if (activeInfo?.qmpAvailable) {
+          fetch(`/api/v1/vms/${encodeURIComponent(currentVmId)}/input`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'key_combo', keys: ['ret'] }),
+          }).catch(() => {});
+        }
+      }
+
+      function sendBackspaceKey(keepFocusElement = null) {
+        sendKeyCombo([[KeyTable.XK_BackSpace, 'Backspace']], ['backspace'], {
+          keepFocusEl: keepFocusElement,
+        });
+      }
+
+      let typingQueue = Promise.resolve();
+      function dispatchTextToVm(text, appendEnter = false, restoreFocusEl = null) {
+        const raw = String(text ?? '');
+        if (!raw && !appendEnter) return Promise.resolve();
+
+        if (rfb) {
+          if (raw) {
+            try {
+              rfb.clipboardPasteFrom(raw);
+            } catch {}
+          }
+          const sequence = buildKeySequenceForText(raw, appendEnter);
+          typingQueue = typingQueue.then(async () => {
+            if (!rfb) return;
+            for (const spec of sequence) {
+              if (!rfb) break;
+              rfb.sendKey(spec.keysym, spec.code);
+              const pauseMs = spec.keysym === KeyTable.XK_Return ? 18 : 6;
+              await new Promise((r) => setTimeout(r, pauseMs));
+            }
+            if (restoreFocusEl) {
+              restoreFocusEl.focus();
+            } else {
+              refocusActiveSurface();
+            }
+          });
+          return typingQueue;
+        }
+
+        if (activeInfo?.qmpAvailable) {
+          const payloadText = appendEnter ? `${raw}\n` : raw;
+          if (!payloadText) return Promise.resolve();
+          return fetch(`/api/v1/vms/${encodeURIComponent(currentVmId)}/input`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'text', text: payloadText }),
+          }).catch(() => {});
+        }
+        return Promise.resolve();
+      }
+
+      // Render & wire Type 2: Full PC Web Virtual Keyboard (Esc, F1..F12, QWERTY, Delete, Enter, Arrows)
+      function renderWebVirtualKeyboard() {
+        vkbdRows.innerHTML = '';
+        for (const row of PC_KEYBOARD_ROWS) {
+          const rowEl = document.createElement('div');
+          rowEl.className = 'vkbd-row';
+          for (const keyDef of row) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'vkbd-key';
+            btn.setAttribute('data-vkbd-key', keyDef.id);
+            if (keyDef.kind) btn.classList.add(`kind-${keyDef.kind}`);
+            if (keyDef.wide) btn.style.flex = `${keyDef.wide} 1 0`;
+
+            if (keyDef.modToggle && vkbdMods[keyDef.modToggle]) {
+              btn.classList.add('mod-active');
+            }
+
+            let label = keyDef.label;
+            if (keyDef.shiftLabel) {
+              const useUpper = keyDef.isLetter ? vkbdMods.shift !== vkbdMods.caps : vkbdMods.shift;
+              label = useUpper ? keyDef.shiftLabel : keyDef.label;
+            }
+            btn.textContent = label;
+
+            btn.addEventListener('mousedown', (ev) => ev.preventDefault());
+            btn.addEventListener('click', () => {
+              const res = resolveVirtualKeyDispatch(keyDef, vkbdMods);
+              if (!res) return;
+              if (res.type === 'toggle') {
+                vkbdMods[res.modifier] = !vkbdMods[res.modifier];
+                renderWebVirtualKeyboard();
+                return;
+              }
+              sendKeyCombo(res.seq, res.qmpKeys, { keepFocusEl: null });
+              if (res.clearOneShotMods) {
+                vkbdMods.shift = false;
+                vkbdMods.ctrl = false;
+                vkbdMods.alt = false;
+                renderWebVirtualKeyboard();
+              }
+            });
+            rowEl.appendChild(btn);
+          }
+          vkbdRows.appendChild(rowEl);
+        }
+      }
+      renderWebVirtualKeyboard();
+
+      btnRailRClick.addEventListener('click', () => setRightClickArmed(!rightClickArmed));
+      btnFlyoutRClick.addEventListener('click', () => {
+        setRightClickArmed(!rightClickArmed);
+        closeAllFlyouts(false);
+      });
+      btnVkbdRClick.addEventListener('click', () => setRightClickArmed(!rightClickArmed));
+
+      btnRailEnter.addEventListener('click', () => sendEnterKey());
+      btnRailBackspace.addEventListener('click', () => sendBackspaceKey());
+      btnRailLocalKbd.addEventListener('click', () => setLocalKeyboardMode(!localKeyboardAlwaysOn));
+      btnModeLocalKbd.addEventListener('click', () => setLocalKeyboardMode(!localKeyboardAlwaysOn));
+      btnClipLocalKbd.addEventListener('click', () => setLocalKeyboardMode(!localKeyboardAlwaysOn));
+
+      btnRailWebKbd.addEventListener('click', () => setWebKeyboardOpen(!webKeyboardOpen));
+      btnModeWebKbd.addEventListener('click', () => setWebKeyboardOpen(!webKeyboardOpen));
+      btnVkbdClose.addEventListener('click', () => setWebKeyboardOpen(false));
+      btnVkbdSwitchLocal.addEventListener('click', () => setLocalKeyboardMode(true));
+
+      btnEnter.addEventListener('click', () => sendEnterKey());
+      btnBackspace.addEventListener('click', () => sendBackspaceKey());
+      btnSpace.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_space, 'Space']], ['spc']));
+      btnDel.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_Delete, 'Delete']], ['delete']));
+      btnArrowLeft.addEventListener('click', () =>
+        sendKeyCombo([[KeyTable.XK_Left, 'ArrowLeft']], ['left'])
+      );
+      btnArrowUp.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_Up, 'ArrowUp']], ['up']));
+      btnArrowDown.addEventListener('click', () =>
+        sendKeyCombo([[KeyTable.XK_Down, 'ArrowDown']], ['down'])
+      );
+      btnArrowRight.addEventListener('click', () =>
+        sendKeyCombo([[KeyTable.XK_Right, 'ArrowRight']], ['right'])
+      );
+
+      btnF1.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_F1, 'F1']], ['f1']));
+      btnF2.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_F2, 'F2']], ['f2']));
+      btnF3.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_F3, 'F3']], ['f3']));
+      btnF4.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_F4, 'F4']], ['f4']));
+      btnEsc.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_Escape, 'Escape']], ['esc']));
+      btnTab.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_Tab, 'Tab']], ['tab']));
+      btnWin.addEventListener('click', () => sendKeyCombo([[KeyTable.XK_Super_L, 'MetaLeft']], ['meta_l']));
+      btnCtrlV.addEventListener('click', () =>
+        sendKeyCombo(
+          [
+            [KeyTable.XK_Control_L, 'ControlLeft'],
+            [KeyTable.XK_v, 'KeyV'],
+          ],
+          ['ctrl', 'v']
+        )
+      );
+      btnAltF4.addEventListener('click', () =>
+        sendKeyCombo(
+          [
+            [KeyTable.XK_Alt_L, 'AltLeft'],
+            [KeyTable.XK_F4, 'F4'],
+          ],
+          ['alt', 'f4']
+        )
+      );
+      btnCse.addEventListener('click', () =>
+        sendKeyCombo(
+          [
+            [KeyTable.XK_Control_L, 'ControlLeft'],
+            [KeyTable.XK_Shift_L, 'ShiftLeft'],
+            [KeyTable.XK_Escape, 'Escape'],
+          ],
+          ['ctrl', 'shift', 'esc']
+        )
+      );
+      btnCad.addEventListener('click', () => {
+        if (rfb) {
+          rfb.sendCtrlAltDel();
+          refocusActiveSurface();
+        } else {
+          sendKeyCombo([], ['ctrl', 'alt', 'delete']);
+        }
+      });
+
+      btnStickyCtrl.addEventListener('click', () =>
+        toggleSticky('ctrl', btnStickyCtrl, KeyTable.XK_Control_L, 'ControlLeft')
+      );
+      btnStickyAlt.addEventListener('click', () =>
+        toggleSticky('alt', btnStickyAlt, KeyTable.XK_Alt_L, 'AltLeft')
+      );
+      btnStickyShift.addEventListener('click', () =>
+        toggleSticky('shift', btnStickyShift, KeyTable.XK_Shift_L, 'ShiftLeft')
+      );
+
+      btnViewOnly.addEventListener('click', () => {
+        viewOnly = !viewOnly;
+        btnViewOnly.textContent = viewOnly ? 'Input: View Only' : 'Input: Live';
+        btnViewOnly.classList.toggle('active', viewOnly);
+        if (rfb) {
+          rfb.viewOnly = viewOnly;
+          if (!viewOnly) refocusActiveSurface();
+        }
+      });
+
+      btnScale.addEventListener('click', () => {
+        scaleFit = !scaleFit;
+        btnScale.textContent = scaleFit ? 'Scale: Fit' : 'Scale: 1:1';
+        vncScreen.style.overflow = scaleFit ? 'hidden' : 'auto';
+        if (rfb) {
+          rfb.scaleViewport = scaleFit;
+        }
+      });
+
+      async function submitSendTextBox(appendEnter, keepFocusInTextarea = false) {
+        const text = inputSendText.value;
+        if (!text && !appendEnter) return;
+        inputSendText.value = '';
+        await dispatchTextToVm(text, appendEnter, keepFocusInTextarea ? inputSendText : null);
+        if (keepFocusInTextarea) {
+          inputSendText.focus();
+        }
+      }
+
+      inputSendText.addEventListener('keydown', (e) => {
+        if (shouldSubmitOnEnter(e, chkEnterSends.checked)) {
+          e.preventDefault();
+          void submitSendTextBox(true, true);
+        }
+      });
+
+      btnSendEnter.addEventListener('click', () => void submitSendTextBox(true, true));
+      btnSendText.addEventListener('click', () => void submitSendTextBox(false, true));
+      btnClipEnter.addEventListener('click', () => sendEnterKey(inputSendText));
+      btnClipBackspace.addEventListener('click', () => sendBackspaceKey(inputSendText));
+      btnPasteClipboard.addEventListener('click', () => {
+        const text = inputSendText.value;
+        if (rfb && text) {
+          try {
+            rfb.clipboardPasteFrom(text);
+          } catch {}
+        }
+        sendKeyCombo(
+          [
+            [KeyTable.XK_Control_L, 'ControlLeft'],
+            [KeyTable.XK_v, 'KeyV'],
+          ],
+          ['ctrl', 'v'],
+          { keepFocusEl: chkTapLocalKbd.checked ? localImeProxy : inputSendText }
+        );
+        if (chkTapLocalKbd.checked) {
+          setLocalKeyboardMode(true);
+        }
+      });
+
+      // Local Keyboard (Type 1) IME proxy forwarding & tap-anywhere auto-focus
+      let localComposing = false;
+      localImeProxy.addEventListener('compositionstart', () => {
+        localComposing = true;
+      });
+      localImeProxy.addEventListener('compositionend', () => {
+        localComposing = false;
+        const val = localImeProxy.value;
+        localImeProxy.value = '';
+        if (val) {
+          void dispatchTextToVm(val, false, localImeProxy);
+        }
+      });
+      localImeProxy.addEventListener('input', (e) => {
+        if (localComposing || e.isComposing) return;
+        if (e.inputType === 'deleteContentBackward') {
+          localImeProxy.value = '';
+          sendBackspaceKey(localImeProxy);
+          return;
+        }
+        if (e.inputType === 'deleteContentForward') {
+          localImeProxy.value = '';
+          sendKeyCombo([[KeyTable.XK_Delete, 'Delete']], ['delete'], { keepFocusEl: localImeProxy });
+          return;
+        }
+        if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+          localImeProxy.value = '';
+          sendEnterKey(localImeProxy);
+          return;
+        }
+        const val = localImeProxy.value;
+        localImeProxy.value = '';
+        if (val) {
+          void dispatchTextToVm(val, false, localImeProxy);
+        }
+      });
+      localImeProxy.addEventListener('keydown', (e) => {
+        if (localComposing || e.isComposing) return;
+        const specialMap = {
+          Enter: [KeyTable.XK_Return, 'Enter', ['ret']],
+          Backspace: [KeyTable.XK_BackSpace, 'Backspace', ['backspace']],
+          Delete: [KeyTable.XK_Delete, 'Delete', ['delete']],
+          Tab: [KeyTable.XK_Tab, 'Tab', ['tab']],
+          Escape: [KeyTable.XK_Escape, 'Escape', ['esc']],
+          ArrowLeft: [KeyTable.XK_Left, 'ArrowLeft', ['left']],
+          ArrowUp: [KeyTable.XK_Up, 'ArrowUp', ['up']],
+          ArrowDown: [KeyTable.XK_Down, 'ArrowDown', ['down']],
+          ArrowRight: [KeyTable.XK_Right, 'ArrowRight', ['right']],
+        };
+        const hit = specialMap[e.key];
+        if (hit) {
+          e.preventDefault();
+          sendKeyCombo([[hit[0], hit[1]]], hit[2], { keepFocusEl: localImeProxy });
+        }
+      });
+
+      // Right-Click interception (capture phase on #vnc-screen)
+      let suppressRightClickUntil = 0;
+
+      function triggerRightClickOnVnc(clientX, clientY) {
+        const innerCanvas = vncScreen.querySelector('canvas');
+        if (!rfb || !innerCanvas) return;
+        suppressRightClickUntil = Date.now() + 260;
+        const bounds = innerCanvas.getBoundingClientRect();
+        const pos = computeClientToElement(clientX, clientY, bounds);
+        try {
+          rfb._mousePos = { x: pos.x, y: pos.y };
+          rfb._sendMouse?.(pos.x, pos.y, 0x0);
+          rfb._handleMouseButton?.(pos.x, pos.y, 0x4);
+          setTimeout(() => {
+            try {
+              rfb?._handleMouseButton?.(pos.x, pos.y, 0x0);
+            } catch {}
+            refocusActiveSurface();
+          }, 70);
+        } catch {}
+        setRightClickArmed(false);
+        setStatus('Đã gửi Chuột phải', 'ok', true);
+      }
+
+      const absorbRightClickFollowUp = (e) => {
+        if (Date.now() < suppressRightClickUntil) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      };
+
+      vncScreen.addEventListener(
+        'mousedown',
+        (e) => {
+          if (!rightClickArmed) return;
+          e.preventDefault();
+          e.stopPropagation();
+          triggerRightClickOnVnc(e.clientX, e.clientY);
+        },
+        true
+      );
+      vncScreen.addEventListener('mouseup', absorbRightClickFollowUp, true);
+      vncScreen.addEventListener('click', absorbRightClickFollowUp, true);
+      vncScreen.addEventListener('contextmenu', absorbRightClickFollowUp, true);
+
+      vncScreen.addEventListener(
+        'touchstart',
+        (e) => {
+          if (!rightClickArmed || !e.touches?.[0]) return;
+          e.preventDefault();
+          e.stopPropagation();
+          triggerRightClickOnVnc(e.touches[0].clientX, e.touches[0].clientY);
+        },
+        { capture: true, passive: false }
+      );
+      vncScreen.addEventListener('touchend', absorbRightClickFollowUp, { capture: true, passive: false });
+
+      // Tap / click anywhere on screen keeps Local Keyboard open when enabled (capture phase bypasses RFB stopPropagation)
+      const keepLocalKeyboardOnTap = (e) => {
+        if (!localKeyboardAlwaysOn || shellMode) return;
+        const target = e.target;
+        if (
+          target instanceof Element &&
+          (target.closest('#noVNC_control_bar_anchor') ||
+            target.closest('#web-virtual-keyboard') ||
+            target.closest('#vnc-auth-panel') ||
+            target.closest('#quota-banner'))
+        ) {
+          return;
+        }
+        setTimeout(() => focusLocalKeyboardNow(), 30);
+      };
+      window.addEventListener('pointerup', keepLocalKeyboardOnTap, true);
+      window.addEventListener('touchend', keepLocalKeyboardOnTap, true);
+
+      const handleShellToggle = () => {
+        if (shellMode) {
+          hideShellPanel();
+        } else {
+          showShellPanel(shellOutput.textContent.trim().startsWith('Ready.'));
+        }
+      };
+      btnToggleShell.addEventListener('click', handleShellToggle);
+      btnShellMenu.addEventListener('click', handleShellToggle);
+      btnBackToVnc.addEventListener('click', hideShellPanel);
+
+      btnFullscreen.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          container.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      });
+
+      vncAuthPanel.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (rfb && vncPasswordInput.value) {
+          rfb.sendCredentials({ password: vncPasswordInput.value });
+          vncPasswordInput.value = '';
+          vncAuthPanel.style.display = 'none';
+        }
+      });
+
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+      canvas.addEventListener('mousedown', (e) => {
+        if (!activeInfo?.qmpAvailable) return;
+        const rect = canvas.getBoundingClientRect();
+        const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+        const button = rightClickArmed || e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+        if (rightClickArmed) setRightClickArmed(false);
+        fetch(`/api/v1/vms/${encodeURIComponent(currentVmId)}/input`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'mouse_click', normX, normY, button }),
+        }).catch(() => {});
+      });
+
+      async function deleteVmAndRefresh(targetId) {
+        if (!targetId || targetId === 'vm-moon-win-01') return;
+        const res = await fetch(`/api/v1/vms/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
+        if (res.ok) {
+          currentVmId = 'vm-moon-win-01';
+          await Promise.all([loadIpQuota(), loadVmCatalog()]);
+          await connectToVm(currentVmId);
+        }
+      }
+
+      btnDeleteVm.addEventListener('click', () => void deleteVmAndRefresh(currentVmId));
+      btnDeleteQuotaVm.addEventListener('click', () => void deleteVmAndRefresh(quotaExistingVmId));
+      connectBtn.addEventListener('click', () => void connectToVm(vmSelect.value || currentVmId));
+      btnReconnect.addEventListener('click', () => {
+        closeAllFlyouts();
+        void connectToVm(vmSelect.value || currentVmId);
+      });
+      btnDisconnect.addEventListener('click', () => {
+        closeAllFlyouts();
+        cleanupSession(true);
+        setStatus('Disconnected — click Connect', 'warn');
+      });
+      vmSelect.addEventListener('change', () => {
+        closeAllFlyouts();
+        void connectToVm(vmSelect.value);
+      });
+
+      shellForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = shellInput.value;
+        shellInput.value = '';
+        void runShellCommand(val);
+      });
+      document.querySelectorAll('.quick-cmd').forEach((btn) => {
+        btn.addEventListener('click', () => void runShellCommand(btn.getAttribute('data-cmd')));
+      });
+
+      Promise.all([loadIpQuota(), loadVmCatalog()]).then(() => {
+        if (autoConnect && currentVmId) {
+          void connectToVm(currentVmId);
+        } else {
+          connectDlg.style.display = 'flex';
+          setStatus('Ready to connect — click Connect', 'warn');
+        }
+      });
+    </script>
+  </body>
+</html>
